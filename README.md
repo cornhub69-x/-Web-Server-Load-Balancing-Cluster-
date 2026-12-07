@@ -47,10 +47,10 @@ Snapshot as **`Clean-Base`**, create Linked Clones `WEB01`–`WEB03` & `CLIENT01
 ```powershell
 $n = 1  # Set 1=WEB01, 2=WEB02, 3=WEB03
 Rename-NetAdapter Ethernet0 Mgmt; Rename-NetAdapter Ethernet1 NLB-Cluster
-New-NetIPAddress -InterfaceAlias Mgmt -IPAddress "192.168.145.1$n" -PrefixLength 24 -DefaultGateway 192.168.145.2
+Set-NetIPInterface -InterfaceAlias Mgmt,NLB-Cluster -Dhcp Disabled; New-NetIPAddress -InterfaceAlias Mgmt -IPAddress "192.168.145.1$n" -PrefixLength 24 -DefaultGateway 192.168.145.2
 New-NetIPAddress -InterfaceAlias NLB-Cluster -IPAddress "192.168.131.1$n" -PrefixLength 24
 "192.168.145.11 WEB01","192.168.145.12 WEB02","192.168.145.13 WEB03","192.168.131.100 www.seccluster.local" | Add-Content C:\Windows\System32\drivers\etc\hosts
-Set-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System LocalAccountTokenFilterPolicy 1; Enable-PSRemoting -Force
+Set-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System LocalAccountTokenFilterPolicy 1; Enable-PSRemoting -Force; Enable-NetFirewallRule -DisplayGroup "Windows Management Instrumentation (WMI)"
 New-NetFirewallRule -DisplayName "NLB-VIP-Block-NonWeb" -Direction Inbound -Protocol TCP -LocalAddress 192.168.131.100 -LocalPort 1-79,81-442,444-65535 -RemoteAddress 192.168.131.1-192.168.131.10,192.168.131.14-192.168.131.99,192.168.131.101-192.168.131.254 -Action Block
 ```
 
@@ -67,10 +67,10 @@ New-WebBinding -Name "Default Web Site" -Protocol https -Port 443; (Get-WebBindi
 ### Step 4 — Create 3-Node Multicast NLB Cluster & Port Rules (on `WEB01`)
 ```powershell
 New-NlbCluster -InterfaceName NLB-Cluster -ClusterName www.seccluster.local -ClusterPrimaryIP 192.168.131.100 -SubnetMask 255.255.255.0 -OperationMode Multicast
-"WEB02","WEB03" | % { Get-NlbCluster | Add-NlbClusterNode -NewNodeName $_ -NewNodeInterface NLB-Cluster }
-Get-NlbClusterPortRule | Select -First 1 | Remove-NlbClusterPortRule -Force
+Get-NlbClusterPortRule | Remove-NlbClusterPortRule -Force
 Get-NlbCluster | Add-NlbClusterPortRule -StartPort 80  -EndPort 80  -Protocol Tcp -Mode Multiple -Affinity None
 Get-NlbCluster | Add-NlbClusterPortRule -StartPort 443 -EndPort 443 -Protocol Tcp -Mode Multiple -Affinity Single
+"WEB02","WEB03" | % { Get-NlbCluster | Add-NlbClusterNode -NewNodeName $_ -NewNodeInterface NLB-Cluster }
 nlb.exe query
 ```
 
