@@ -20,8 +20,12 @@
 *.p12
 *.pem
 
-# Duplicate root PDF copy (da co ban chinh trong report/Web Security Project - Group 7.pdf)
+# Duplicate root PDF copy & local-only folders (giu tren may local, KHONG day len Git)
 /Topic7-NLB-Verification-Screenshots-Report.pdf
+/docs/
+/experiments/
+/report/
+/slides/
 
 # Large Demo Videos (luu Google Drive / OneDrive)
 *.mp4
