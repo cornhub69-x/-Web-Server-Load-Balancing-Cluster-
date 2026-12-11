@@ -19,12 +19,12 @@ This lab deploys and evaluates a **3-node Windows Server 2022 IIS 10.0 web clust
 
 Build one Golden Base VM (`Win2022-Base`, Windows Server 2022 Standard Desktop Experience + VMware Tools), generalize with `Sysprep`, snapshot as `Clean-Base`, and spawn **3 Linked Clones** (`WEB01`–`WEB03`) plus an external client (`CLIENT01`).
 
-| VM Name | Role / Priority | Hardware | NIC 1 (`Mgmt` — `VMnet8 NAT`) | NIC 2 (`NLB-Cluster` — `VMnet1`) | Shared VIP |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **`WEB01`** | Node 1 (**Default**, Priority `1`) | `2 vCPU / 2 GB / 40 GB` | `192.168.145.11/24` (GW `.2`) | `192.168.131.11/24` *(No GW)* | `192.168.131.100/24` |
-| **`WEB02`** | Node 2 (Priority `2`) | `2 vCPU / 2 GB / 40 GB` | `192.168.145.12/24` (GW `.2`) | `192.168.131.12/24` *(No GW)* | `192.168.131.100/24` |
-| **`WEB03`** | Node 3 (Priority `3`) | `2 vCPU / 2 GB / 40 GB` | `192.168.145.13/24` (GW `.2`) | `192.168.131.13/24` *(No GW)* | `192.168.131.100/24` |
-| **`CLIENT01`** | External Client (Edge + `curl`) | `2 vCPU / 2 GB / 40 GB` | *(Not attached)* | `192.168.131.50/24` *(No GW)* | Targets `.100` |
+| VM Name | Role / Priority | NIC 1 (`Mgmt` — `VMnet8 NAT`) | NIC 2 (`NLB-Cluster` — `VMnet1`) | Shared VIP |
+| :--- | :--- | :--- | :--- | :--- |
+| **`WEB01`** | Node 1 (**Default**, Priority `1`) | `192.168.145.11/24` (GW `.2`) | `192.168.131.11/24` *(No GW)* | `192.168.131.100/24` |
+| **`WEB02`** | Node 2 (Priority `2`) | `192.168.145.12/24` (GW `.2`) | `192.168.131.12/24` *(No GW)* | `192.168.131.100/24` |
+| **`WEB03`** | Node 3 (Priority `3`) | `192.168.145.13/24` (GW `.2`) | `192.168.131.13/24` *(No GW)* | `192.168.131.100/24` |
+| **`CLIENT01`** | External Client (Edge + `curl`) | *(Not attached)* | `192.168.131.50/24` *(No GW)* | Targets `.100` |
 
 - **Cluster FQDN / VIP:** `www.seccluster.local` → `192.168.131.100/24`
 - **Operation Mode:** **Multicast** (`03-bf-c0-a8-83-64`) — preserves original NIC MACs and avoids VMware Unicast MAC spoofing conflicts.
