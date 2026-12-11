@@ -84,19 +84,21 @@ if (-not (Get-WebBinding -Name "Default Web Site" -Protocol https -Port 443)) { 
 (Get-WebBinding -Name "Default Web Site" -Protocol https -Port 443).AddSslCertificate($c.Thumbprint, "My")
 ```
 
-### Step 4 — Create 3-Node Multicast NLB Cluster & Port Rules (on `WEB01`)
+### Step 4 — Create 3-Node Multicast NLB Cluster & Port Rules (Run on `WEB01`)
 ```powershell
 New-NlbCluster -InterfaceName NLB-Cluster -ClusterName www.seccluster.local -ClusterPrimaryIP 192.168.131.100 -SubnetMask 255.255.255.0 -OperationMode Multicast
+Start-Sleep 5
 Get-NlbClusterPortRule | Remove-NlbClusterPortRule -Force
 Get-NlbCluster | Add-NlbClusterPortRule -StartPort 80  -EndPort 80  -Protocol Tcp -Affinity None
 Get-NlbCluster | Add-NlbClusterPortRule -StartPort 443 -EndPort 443 -Protocol Tcp -Affinity Single
 Set-NlbClusterPortRule -InterfaceName NLB-Cluster -Port 80  -NewAffinity None
 Set-NlbClusterPortRule -InterfaceName NLB-Cluster -Port 443 -NewAffinity Single
-"WEB02","WEB03" | % { Get-NlbCluster | Add-NlbClusterNode -NewNodeName $_ -NewNodeInterface NLB-Cluster }
+Get-NlbCluster | Add-NlbClusterNode -NewNodeName WEB02 -NewNodeInterface NLB-Cluster
+Get-NlbCluster | Add-NlbClusterNode -NewNodeName WEB03 -NewNodeInterface NLB-Cluster
 nlb.exe query; nlb.exe params | Select-String "80    80|443   443"
 ```
 
-### Step 5 — External Client Setup (on `CLIENT01`)
+### Step 5 — External Client Setup (Run on `CLIENT01`)
 ```powershell
 Set-NetIPInterface -InterfaceAlias Ethernet0 -Dhcp Disabled
 New-NetIPAddress -InterfaceAlias Ethernet0 -IPAddress 192.168.131.50 -PrefixLength 24
@@ -106,14 +108,39 @@ Import-Certificate -FilePath C:\seccluster.cer -CertStoreLocation Cert:\LocalMac
 ```
 
 ### Step 6 — Verification & Experiment Commands
+
+**Run on `CLIENT01`** (verify Multicast MAC, equal load distribution, and VIP firewall filtering):
 ```powershell
-arp -a 192.168.131.100                                                                                                         # Verify Multicast MAC 03-bf-c0-a8-83-64 (CLIENT01)
-1..300 | % { (curl.exe -s -H "Connection: close" http://www.seccluster.local/whoami.txt).Trim() } | Group-Object               # Exp 1A: Equal distribution, Affinity=None (CLIENT01)
-Set-NlbClusterPortRule -InterfaceName NLB-Cluster -Port 80 -NewAffinity Single                                                 # Exp 1B: Switch Port 80 -> Single (restore via -NewAffinity None)
-Get-NlbClusterPortRule -HostName $env:COMPUTERNAME | ? StartPort -eq 80 | Set-NlbClusterPortRuleNodeWeight -LoadWeight 50      # Exp 2: Set node weights 50/30/20 (restore via -Equal:$true)
-Stop-NlbClusterNode -HostName WEB01 -Drain; Start-NlbClusterNode -HostName WEB01                                               # Exp 3 & 4: Zero-downtime Drainstop & Rejoin (WEB01)
-@(80,443,135,445,3389,5985) | % { $t=New-Object Net.Sockets.TcpClient; $ok=$t.BeginConnect("192.168.131.100",$_,$null,$null).AsyncWaitHandle.WaitOne(700); "$_: $(if($ok -and $t.Connected){'OPEN'}else{'BLOCKED'})"; $t.Close() } # Exp 6A: VIP Port Filter (CLIENT01)
-Stop-Service W3SVC -Force                                                                                                      # Exp 6C: Layer-4 blind spot test (restore via Start-Service W3SVC)
+# Verify Multicast MAC 03-bf-c0-a8-83-64 (ping first to populate ARP cache)
+ping -n 1 192.168.131.100; arp -a 192.168.131.100
+
+# Exp 1A: Equal distribution across 300 HTTP requests (Affinity = None)
+1..300 | % { (curl.exe -s -H "Connection: close" http://www.seccluster.local/whoami.txt).Trim() } | Group-Object | Format-Table Name, Count -AutoSize
+
+# Exp 6A: Verify VIP TCP port surface (80 & 443 OPEN; 135, 445, 3389, 5985 BLOCKED)
+@(80,443,135,445,3389,5985) | % { $t=New-Object Net.Sockets.TcpClient; $ok=$t.BeginConnect("192.168.131.100",$_,$null,$null).AsyncWaitHandle.WaitOne(700); "${_}: $(if($ok -and $t.Connected){'OPEN'}else{'BLOCKED'})"; $t.Close() }
+```
+
+**Run on `WEB01`** (control cluster state, then re-run the `curl` test on **`CLIENT01`** after each experiment):
+```powershell
+# Exp 1B: Switch Port 80 to Single Affinity (restore via -NewAffinity None)
+Set-NlbClusterPortRule -InterfaceName NLB-Cluster -Port 80 -NewAffinity Single
+
+# Exp 3 & 4: Zero-downtime Drainstop on WEB01, then rejoin cluster
+Stop-NlbClusterNode -HostName WEB01 -Drain
+Start-NlbClusterNode -HostName WEB01
+
+# Exp 6C: Layer-4 blind spot test — stop IIS while Windows stays online (restore via Start-Service W3SVC)
+Stop-Service W3SVC -Force
+Start-Service W3SVC
+```
+
+**Run on each respective node (`WEB01`, `WEB02`, `WEB03`)** for **Exp 2 (Weighted Load 50 / 30 / 20)**:
+```powershell
+# Set LoadWeight to 50 on WEB01, 30 on WEB02, 20 on WEB03 (then test 300 requests on CLIENT01)
+Get-NlbClusterPortRule -HostName $env:COMPUTERNAME | ? StartPort -eq 80 | Set-NlbClusterPortRuleNodeWeight -LoadWeight 50
+# Restore Equal weight on all 3 nodes after testing:
+Get-NlbClusterPortRule -HostName $env:COMPUTERNAME | ? StartPort -eq 80 | Set-NlbClusterPortRuleNodeWeight -Equal:$true
 ```
 
 ---
